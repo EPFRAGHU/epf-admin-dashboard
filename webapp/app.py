@@ -6239,6 +6239,67 @@ async def download_monthly_wage_entry_pdf(
     return FileResponse(path, filename=fname, media_type="application/pdf")
 
 
+@app.get("/api/years/{key}/wages/{month_idx}/not-entered/pdf")
+async def download_not_entered_wages_pdf(
+    key: str,
+    month_idx: int,
+    active: Tuple[Establishment, Project] = Depends(get_active_establishment),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """PDF of on-roll employees with no saved wages for one month -- the same list as the
+    "Not entered" chip on Monthly Wage Entry / Batch (wages.js computeWageEntryCoverage):
+    entered = gross or EPF wages above 0; on roll = DOJ month <= wage month <= DOE month,
+    missing dates count as on roll. Not a statutory form, so no subscription-fee gate."""
+    require_permission(db, current_user, "forms.download")
+    est_obj, project = active
+    if key not in project.years:
+        raise HTTPException(404, "Year not found")
+    if not (0 <= month_idx <= 11):
+        raise HTTPException(400, "Invalid month index")
+
+    yr = project.years[key]
+    month_abbr = MONTH_SHORT_NAMES[month_idx]
+    cal_year = calendar_year_for_month(month_abbr, yr.year_from, yr.year_to)
+    cal_month = get_month_num(month_abbr)
+    rows = not_entered_members_for_month(project, key, month_idx, cal_year, cal_month)
+
+    tmp = tempfile.mkdtemp()
+    safe_name = safe_filename_part(project.name, 'EPF')
+    fname = f"{safe_name}_WagesNotEntered_{key}_{month_abbr}.pdf"
+    path = os.path.join(tmp, fname)
+    try:
+        from pdf_engine import generate_not_entered_wages_pdf
+        generate_not_entered_wages_pdf(project.build_establishment_for_year(key), rows, path,
+                                       f"{month_abbr}-{cal_year or ''}")
+    except Exception as e:
+        raise HTTPException(500, f"PDF generation failed: {str(e)}")
+    return FileResponse(path, filename=fname, media_type="application/pdf")
+
+
+def not_entered_members_for_month(project, key, month_idx, cal_year, cal_month):
+    """Master records on roll for (cal_year, cal_month) with no gross/EPF wages saved."""
+    entered = set()
+    for e in project.build_employees_for_year(key):
+        g = e.gross_wages[month_idx] if month_idx < len(e.gross_wages) else 0
+        w = e.wages[month_idx] if month_idx < len(e.wages) else 0
+        if (g or 0) > 0 or (w or 0) > 0:
+            entered.add(e.member_id)
+    from pdf_engine import _mwe_parse_ddmmyyyy
+    ym = (cal_year, cal_month)
+    out = []
+    for m in project.master_list():
+        if m.member_id in entered:
+            continue
+        doj, doe = _mwe_parse_ddmmyyyy(m.doj), _mwe_parse_ddmmyyyy(m.doe)
+        if cal_year and doj and doj[:2] > ym:
+            continue
+        if cal_year and doe and doe[:2] < ym:
+            continue
+        out.append(m)
+    return out
+
+
 @app.post("/api/years/{key}/wages")
 async def put_wages(
     key: str,

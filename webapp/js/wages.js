@@ -1357,8 +1357,8 @@ window.computeWageEntryCoverage = (masterList, wageEmployees, yearKey, monthIdx)
 // ctx ('wage' | 'batch') -> { label, list } for the click-through list; set when a chip is rendered.
 window._notEnteredState = {};
 
-window.coverageChipHtml = (ctx, cov, label) => {
-  window._notEnteredState[ctx] = { label, list: cov.notEntered };
+window.coverageChipHtml = (ctx, cov, label, yearKey, monthIdx) => {
+  window._notEnteredState[ctx] = { label, list: cov.notEntered, yearKey, monthIdx };
   const miss = cov.notEntered.length;
   const total = cov.entered + miss;
   const missHtml = miss > 0
@@ -1394,7 +1394,16 @@ window.showNotEnteredEmployees = (ctx) => {
         <tbody>${rows}</tbody>
       </table>
     </div>`;
-  App.openModal(`Not entered — ${st.label}`, body, `<button class="btn btn-ghost" onclick="App.closeModal()">Close</button>`, true);
+  App.openModal(`Not entered — ${st.label}`, body,
+    `<button class="btn btn-primary" onclick="window.downloadNotEnteredPdf('${ctx}')">📄 Download PDF</button>
+     <button class="btn btn-ghost" onclick="App.closeModal()">Close</button>`, true);
+};
+
+window.downloadNotEnteredPdf = (ctx) => {
+  const st = window._notEnteredState[ctx];
+  if (!st) return;
+  App.downloadFile(`/api/years/${encodeURIComponent(st.yearKey)}/wages/${st.monthIdx}/not-entered/pdf`,
+    `WagesNotEntered_${st.label.replace(/\s+/g, '_')}.pdf`);
 };
 
 // Monthly Wage Entry page: refresh the chip beside the legend for the selected month.
@@ -1404,7 +1413,7 @@ window.updateWageEntryCoverage = (monthIdx) => {
   const cov = window.computeWageEntryCoverage(window._masterEmployees, currentWagesData.employees, currentYearKey, monthIdx);
   const { year } = getWageMonthYearMonth(monthIdx, currentYearKey);
   const label = `${constantsCache.month_short_names[monthIdx]} ${year}`;
-  el.innerHTML = window.coverageChipHtml('wage', cov, label);
+  el.innerHTML = window.coverageChipHtml('wage', cov, label, currentYearKey, monthIdx);
 };
 
 // True if the given wage month falls within [DOJ, DOE] (either bound optional).
@@ -1493,10 +1502,12 @@ function setupBulkAddUanSearch() {
   const findMatches = (q) => {
     const lower = q.trim().toLowerCase();
     if (!lower) return [];
+    const monthIdx = parseInt(document.getElementById('bulk-month-select').value, 10);
     return (window._masterEmployees || []).filter(e =>
-      (e.member_id || '').toLowerCase().includes(lower) ||
-      (e.uan || '').toLowerCase().includes(lower) ||
-      (e.name || '').toLowerCase().includes(lower)
+      ((e.member_id || '').toLowerCase().includes(lower) ||
+       (e.uan || '').toLowerCase().includes(lower) ||
+       (e.name || '').toLowerCase().includes(lower)) &&
+      isEmployedInWageMonth(e, monthIdx)
     ).slice(0, 20);
   };
 
