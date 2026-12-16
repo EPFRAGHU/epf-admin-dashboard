@@ -11,6 +11,22 @@ let orgStructureData = { branches: [], divisions: [], units: [] };
 let currentEmpPage = 1;
 const EMP_PAGE_SIZE = 50;
 let nextSerialNo = 1;
+// 'active' | 'exited'. Module-level so it survives App.navigate('employees') after an edit.
+let empTab = 'active';
+
+// Exited = both Date of Exit and Reason of Leaving recorded on the Employee Master.
+function isExitedEmp(e) {
+  return !!((e.doe || '').trim() && (e.reason_leaving || '').trim());
+}
+
+window.setEmpTab = (tab) => {
+  empTab = tab;
+  document.querySelectorAll('.emp-tab-btn').forEach(b => {
+    b.classList.toggle('btn-primary', b.dataset.tab === tab);
+    b.classList.toggle('btn-glass', b.dataset.tab !== tab);
+  });
+  filterEmpTable();
+};
 
 function computeNextSerialNo(employees) {
   const nums = (employees || [])
@@ -259,7 +275,11 @@ App.registerPage('employees', async (container) => {
       </div>
     </div>
 
-    <div class="toolbar" style="margin-top:20px">
+    <div style="display:flex; gap:8px; margin-top:20px;">
+      <button class="btn btn-sm emp-tab-btn" data-tab="active" onclick="setEmpTab('active')">Active Employees (<span id="emp-tab-active-count">0</span>)</button>
+      <button class="btn btn-sm emp-tab-btn" data-tab="exited" onclick="setEmpTab('exited')" title="Employees with a Date of Exit and Reason of Leaving. They are left out of wage entry for months after their exit month.">Exited Members (<span id="emp-tab-exited-count">0</span>)</button>
+    </div>
+    <div class="toolbar" style="margin-top:12px">
       <div class="toolbar-left" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
         <div class="search-box">
           <span class="search-icon">🔍</span>
@@ -299,7 +319,7 @@ App.registerPage('employees', async (container) => {
   if (slEl) slEl.value = nextSerialNo;
 
   updateEmpSortHeaders();
-  renderEmpTable();
+  setEmpTab(empTab);
 });
 
 window.setEmpPage = (page) => {
@@ -363,6 +383,7 @@ window.saveNewEmpFromPage = async () => {
     d.scope_path = computeScopePath(scope.branch_id, scope.division_id, scope.unit_id);
   }
   if (!d.member_id || !d.name) { App.toast('Member ID and Name are required', 'error'); return; }
+  if (d.doe && !d.reason_leaving) { App.toast('Select the Reason of Leaving for the Date of Exit', 'error'); return; }
   try {
     await App.post('/api/employees', d);
     App.toast('Employee added and data saved successfully.');
@@ -398,8 +419,14 @@ window.filterEmpTable = () => {
   filteredEmployees = masterEmployees.filter(e => {
     const matchesQuery = !q || (e.member_id + ' ' + e.name + ' ' + (e.uan || '') + ' ' + (e.scope_path || '')).toLowerCase().includes(q);
     const matchesBranch = !branchId || (String(e.branch_id) === branchId);
-    return matchesQuery && matchesBranch;
+    const matchesTab = isExitedEmp(e) === (empTab === 'exited');
+    return matchesQuery && matchesBranch && matchesTab;
   });
+  const exitedCount = masterEmployees.filter(isExitedEmp).length;
+  const ac = document.getElementById('emp-tab-active-count');
+  const xc = document.getElementById('emp-tab-exited-count');
+  if (ac) ac.textContent = masterEmployees.length - exitedCount;
+  if (xc) xc.textContent = exitedCount;
   if (empSortState.column) {
     filteredEmployees.sort((a, b) => {
       const cmp = compareEmp(a, b, empSortState.column);
@@ -640,6 +667,7 @@ async function saveEmp(origAcc) {
     d.unit_id = scope.unit_id;
   }
   if (!d.member_id || !d.name) { App.toast('Member ID and Name are required', 'error'); return; }
+  if (d.doe && !d.reason_leaving) { App.toast('Select the Reason of Leaving for the Date of Exit', 'error'); return; }
   try {
     if (origAcc) {
       await App.put(`/api/employees/${encodeURIComponent(origAcc)}`, d);

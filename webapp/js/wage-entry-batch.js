@@ -218,8 +218,10 @@ function webAllVisibleIds() {
 function webMatchList(q) {
   q = (q || '').trim().toLowerCase();
   if (!q || !webMaster) return [];
+  // Leavers drop out of every month after their Date of Exit month (same DOJ/DOE rule as wages.js).
   return webMaster.filter(e =>
-    (e.uan || '').toLowerCase().includes(q) || (e.name || '').toLowerCase().includes(q)
+    ((e.uan || '').toLowerCase().includes(q) || (e.name || '').toLowerCase().includes(q)) &&
+    getEmploymentWindowViolation(e, webMonthIdx, webYearKey) === null
   ).slice(0, 8);
 }
 function webRupee(n) { return "₹" + Math.round(n || 0).toLocaleString("en-IN"); }
@@ -458,7 +460,7 @@ function webRenderCoverage() {
   if (!el || !webWagesData) return;
   const cov = window.computeWageEntryCoverage(webMaster, webWagesData.employees, webYearKey, webMonthIdx);
   const { year } = getWageMonthYearMonth(webMonthIdx, webYearKey);
-  el.innerHTML = window.coverageChipHtml('batch', cov, `${WEB_MONTH_ABBR[webMonthIdx]} ${year}`);
+  el.innerHTML = window.coverageChipHtml('batch', cov, `${WEB_MONTH_ABBR[webMonthIdx]} ${year}`, webYearKey, webMonthIdx);
 }
 // "Add to draft" from the not-entered list: same as picking the employee from the search box.
 function webAddNotEnteredToDraft(i) {
@@ -587,7 +589,12 @@ function webCopyPrevBulk() {
     App.toast('March is the first month of this financial year -- no previous month to copy from.', 'error');
     return;
   }
-  const candidates = webWagesData.employees.filter(e => webPrevMonthData(e.member_id));
+  // Skip anyone who exited last month (or earlier): they had wages then but are off roll now.
+  const candidates = webWagesData.employees.filter(e => {
+    if (!webPrevMonthData(e.member_id)) return false;
+    const m = (webMaster || []).find(x => x.member_id === e.member_id);
+    return !m || getEmploymentWindowViolation(m, webMonthIdx, webYearKey) === null;
+  });
   if (candidates.length === 0) {
     App.toast(`No employee has ${WEB_MONTH_ABBR[webMonthIdx - 1]} wage data to copy.`, 'error');
     return;

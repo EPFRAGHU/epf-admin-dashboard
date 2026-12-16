@@ -334,6 +334,53 @@ def generate_monthly_wage_entry_pdf(project, est, employees, filepath: str, mont
     return filepath
 
 
+def generate_not_entered_wages_pdf(est, members, filepath: str, month_label: str):
+    """Employees on roll whose wages are not yet entered for one month (list from
+    app.not_entered_members_for_month). `members` are epf_engine master records."""
+    doc = _build_pdf_doc(filepath)
+    story = [
+        Paragraph(f"WAGES NOT YET ENTERED ({esc(month_label)})", style_mwe_title),
+        Spacer(1, 6),
+        Paragraph(esc(est.name), style_mwe_est_name),
+        Paragraph(f"Establishment Code: {esc(est.code) or '—'}", style_mwe_meta_center),
+        Spacer(1, 10),
+    ]
+    headers = ["Sl No.", "Member ID", "UAN", "Name", "Date of Joining", "Date of Exit"]
+    data = [[Paragraph(h, style_mwe_header) for h in headers]]
+    for i, m in enumerate(members, 1):
+        data.append([
+            Paragraph(str(i), style_mwe_cell),
+            Paragraph(esc(m.member_id), style_mwe_cell_left),
+            Paragraph(esc(m.uan) or '—', style_mwe_cell_left),
+            Paragraph(esc(m.name), style_mwe_cell_left),
+            Paragraph(esc(m.doj) or '—', style_mwe_cell),
+            Paragraph(esc(m.doe) or '—', style_mwe_cell),
+        ])
+    if not members:
+        data.append([Paragraph("Everyone on roll has wages entered for this month.", style_mwe_cell)] + [""] * 5)
+
+    width = doc.pagesize[0] - doc.rightMargin - doc.leftMargin
+    table = Table(data, colWidths=[w * width for w in (0.07, 0.13, 0.17, 0.35, 0.14, 0.14)], repeatRows=1)
+    tstyle = TableStyle([
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#D5DBE3')),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('TOPPADDING', (0, 0), (-1, -1), 5),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+        ('BACKGROUND', (0, 0), (-1, 0), MWE_ACCENT),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, MWE_ZEBRA]),
+    ])
+    if not members:
+        tstyle.add('SPAN', (0, 1), (-1, 1))
+    table.setStyle(tstyle)
+    story.append(table)
+    story.append(Spacer(1, 12))
+    story.append(Paragraph(
+        f"Total not entered: {len(members)}. Saved data only; employees who joined after this month "
+        f"or left before it are not listed.", style_mwe_flag))
+    doc.build(story)
+    return filepath
+
+
 # --------------------------------------------------------------------------
 # Yearly Wage Checklist -- one per-employee block per financial year, mirrors the
 # Wage Entry page's whole-year view; used to spot-check that every month's wages/
