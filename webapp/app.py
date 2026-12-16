@@ -7204,6 +7204,56 @@ async def generate_ecr_zip(
     return Response(content=zip_buffer.getvalue(), media_type="application/zip", headers={"Content-Disposition": f"attachment; filename={zip_fname}"})
 
 
+@app.get("/api/reports/ecr/range")
+async def generate_ecr_range_zip(
+    from_year: str,
+    to_year: str,
+    active: Tuple[Establishment, Project] = Depends(get_active_establishment),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """ECR text files for a range of financial years in one ZIP: one folder per year
+    (e.g. 1997-98/), each holding that year's 12 monthly files numbered 01_MAR..12_FEB
+    so they sort March->February. Years missing on the establishment are skipped."""
+    require_permission(db, current_user, "ecr.download")
+    est_obj, project = active
+    try:
+        start, end = int(from_year[:4]), int(to_year[:4])
+    except ValueError:
+        raise HTTPException(400, "from_year and to_year must look like 1997-98")
+    if start > end:
+        start, end = end, start
+
+    year_keys = [k for k in project.year_keys_sorted() if start <= int(project.years[k].year_from) <= end]
+    if not year_keys:
+        raise HTTPException(404, "No financial years found in that range")
+
+    if current_user.role != "superadmin":
+        unpaid = [row for k in year_keys for row in get_unpaid_months_detail_for_year(db, est_obj, project, k)]
+        if unpaid:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=_year_payment_required_detail(unpaid)
+            )
+
+    est_code = ""
+    zip_buffer = io.BytesIO()
+    with zipfile.ZipFile(zip_buffer, "a", zipfile.ZIP_DEFLATED, False) as zip_file:
+        for year_key in year_keys:
+            year_record = project.years[year_key]
+            employees_with_wages = _build_ecr_employees_for_scope(project, year_record)
+            est = project.build_establishment_for_year(year_key)
+            est_code = "".join(c for c in est.code if c.isalnum())[:15] or "EST"
+            for idx in range(12):
+                txt = generate_ecr_month(est, employees_with_wages, year_record, idx)
+                month_str = MONTHS[idx][:3].upper()
+                cal_year = calendar_year_for_month(MONTHS[idx], year_record.year_from, year_record.year_to)
+                zip_file.writestr(f"{year_key}/{est_code}_ECR_{idx + 1:02d}_{month_str}_{cal_year}.txt", txt)
+
+    zip_fname = f"{est_code}_ECR_{year_keys[0]}_to_{year_keys[-1]}.zip"
+    return Response(content=zip_buffer.getvalue(), media_type="application/zip", headers={"Content-Disposition": f"attachment; filename={zip_fname}"})
+
+
 # ── Bulk Import & Import Endpoints ─────────────────────────────────────────
 BULK_IMPORT_CACHE = {}
 

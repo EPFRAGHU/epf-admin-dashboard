@@ -296,6 +296,18 @@ App.registerPage('reports', async (container) => {
             <button class="btn btn-primary" onclick="downloadECR()">📥 Download ECR File</button>
           </div>
 
+          <div style="display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap; align-items:center; margin-top:12px;">
+            <label class="form-label" for="ecr-range-from" style="margin:0;">From year</label>
+            <select class="form-select" id="ecr-range-from" style="max-width:130px;">
+              ${years.map(y => `<option value="${y.key}">${y.label}</option>`).join('')}
+            </select>
+            <label class="form-label" for="ecr-range-to" style="margin:0;">To year</label>
+            <select class="form-select" id="ecr-range-to" style="max-width:130px;">
+              ${years.map(y => `<option value="${y.key}">${y.label}</option>`).reverse().join('')}
+            </select>
+            <button class="btn btn-glass" onclick="downloadECRRange()" title="One ZIP with a folder per financial year, each holding its 12 monthly ECR files (March to February)">🗂 Download all years ZIP</button>
+          </div>
+
           <div style="border-top:1px solid var(--border); margin-top:20px; padding-top:16px;">
             <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--text3); margin-bottom:8px;">
               Batch History <span class="badge low">NEW</span>
@@ -583,6 +595,13 @@ window.downloadECR = () => {
     const monthCtx = { year: y, month: ECR_MONTH_SHORT_NAMES[parseInt(m, 10)] };
     App.downloadFile(`/api/reports/${y}/ecr/${m}${branchParam}`, `ECR_Month_${m}.txt`, monthCtx);
   }
+};
+
+window.downloadECRRange = () => {
+  const from = document.getElementById('ecr-range-from').value;
+  const to = document.getElementById('ecr-range-to').value;
+  App.toast(`Generating ECR ZIP for ${from} to ${to}...`, 'info');
+  App.downloadFile(`/api/reports/ecr/range?from_year=${encodeURIComponent(from)}&to_year=${encodeURIComponent(to)}`, `ECR_${from}_to_${to}.zip`);
 };
 
 window.downloadECRBranchZip = () => {
